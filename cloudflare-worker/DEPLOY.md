@@ -102,7 +102,9 @@ wrangler deploy
 - **Cache duration** lives in `worker.js`: 12 h weekly, 5 min daily. Adjust the `ttl` seconds.
 - **Credits:** each daily or weekly lookup for a new ticker is 1 Twelve Data credit. With the
   cache, repeat calculations on a ticker you've already pulled cost nothing.
-- **Lock down CORS:** the Worker allows any origin (`*`), fine for a personal POC. Once your
-  GitHub Pages URL is fixed, replace `"*"` in `worker.js` with that exact origin.
+- **CORS is locked** to the origins in the `ALLOWED_ORIGINS` array near the top of `worker.js`
+  (currently `https://hs-moonlight.github.io`). To allow another site — or local testing —
+  add its origin (e.g. `http://localhost:8000`) to that array and redeploy. A browser on any
+  other origin will be blocked; direct URL tests in the address bar still work (no Origin header).
 - **Symbols:** Twelve Data covers US equities and ETFs on the free tier. Some non-US or exotic
   symbols may require a paid plan; you'll see an error message in the response if so.

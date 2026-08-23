@@ -18,8 +18,16 @@
 
 export default {
   async fetch(request, env, ctx) {
+    // Only these origins may call the Worker from a browser.
+    // Add "http://localhost:8000" (or your local test origin) here if you want to test the app locally.
+    const ALLOWED_ORIGINS = [
+      "https://hs-moonlight.github.io",
+    ];
+    const reqOrigin = request.headers.get("Origin") || "";
+    const allowOrigin = ALLOWED_ORIGINS.includes(reqOrigin) ? reqOrigin : ALLOWED_ORIGINS[0];
     const cors = {
-      "Access-Control-Allow-Origin": "*", // for a personal POC. Lock to your Pages origin later if you like.
+      "Access-Control-Allow-Origin": allowOrigin,
+      "Vary": "Origin",
       "Access-Control-Allow-Methods": "GET, OPTIONS",
       "Access-Control-Allow-Headers": "Content-Type",
     };
