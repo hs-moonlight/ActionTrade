@@ -151,9 +151,10 @@
 <div class="wrap">
   <header class="app">
     <h1>ActionTrade</h1>
-    <span class="tag">Entry price &amp; multi-stage profit-taking planner· </span>
+    <span class="tag">Entry price &amp; multi-stage profit-taking planner · POC</span>
   </header>
-  
+  <p class="disclaimer">Educational tool for planning only — not financial advice. The suggested entry is a transparent, rules-based estimate, not a prediction. Verify every number before acting.</p>
+
   <div class="grid">
     <!-- INPUTS -->
     <div class="card">
@@ -178,6 +179,12 @@
       <div class="field">
         <label for="lockPct">Profit-lock margin (%) <span class="hint">after stage 1, stop moves this far ABOVE entry</span></label>
         <input type="number" id="lockPct" placeholder="4" value="4" min="0" step="0.5" />
+      </div>
+
+      <div class="field">
+        <label for="fillPrice">Actual fill price ($) <span class="hint">optional — after you buy</span></label>
+        <input type="number" id="fillPrice" placeholder="leave blank to plan from the suggested entry" min="0" step="0.01" />
+        <span class="hint" style="display:block;margin-top:4px;">Enter what you actually paid and the stop, targets and shares re-anchor to your real cost basis instead of the suggested entry.</span>
       </div>
 
       <div class="stage-box">
@@ -445,23 +452,28 @@
     const c = entryRes.components;
 
     // As-of price strip — the prices at a glance
-    const priceItems = [
-      { label: "Current price", val: fmt$(c.current), cls: "cur" },
-      { label: "Suggested entry", val: fmt$(cfg.entry), cls: "" },
-      { label: "Take-profit 1 (+" + fmtNum(cfg.tp1,1) + "%)", val: fmt$(plan.s1Price), cls: "" }
-    ];
+    const priceItems = [];
+    if (cfg.current != null) priceItems.push({ label: "Current price", val: fmt$(cfg.current), cls: "cur" });
+    priceItems.push({ label: cfg.usingFill ? "Entry — your fill" : "Suggested entry", val: fmt$(cfg.entry), cls: "" });
+    if (cfg.usingFill && cfg.suggestedEntry != null) priceItems.push({ label: "(suggested was)", val: fmt$(cfg.suggestedEntry), cls: "" });
+    priceItems.push({ label: "Take-profit 1 (+" + fmtNum(cfg.tp1,1) + "%)", val: fmt$(plan.s1Price), cls: "" });
     if (plan.s2) priceItems.push({ label: "Take-profit 2 (+" + fmtNum(cfg.tp2,1) + "%)", val: fmt$(plan.s2.price), cls: "" });
+    const asofTag = cfg.usingFill ? "anchored to your fill"
+      : (entryRes.method === "technical" ? "live daily data" : "manual price");
     $("asof").innerHTML =
       priceItems.map(pi =>
         '<div class="price-item"><span class="pi-label">' + pi.label + '</span>' +
         '<span class="pi-val ' + pi.cls + ' mono">' + pi.val + '</span></div>'
       ).join("") +
       '<span class="pi-sep"></span>' +
-      '<span class="pi-asof">' + (entryRes.method === "technical" ? "live daily data" : "manual price") + ' · ' + cfg.ticker + '</span>';
+      '<span class="pi-asof">' + asofTag + ' · ' + cfg.ticker + '</span>';
 
     // Headline KPIs (the 4 required outputs)
+    const entrySub = cfg.usingFill
+      ? (cfg.suggestedEntry != null ? "your fill · suggested was " + fmt$(cfg.suggestedEntry) : "your actual cost basis")
+      : (entryRes.method === "technical" ? "half-ATR dip into MA zone" : "pullback off current");
     const hl = [
-      { label: "Suggested entry", val: fmt$(cfg.entry), sub: entryRes.method === "technical" ? "half-ATR dip into MA zone" : "pullback off current", cls: "" },
+      { label: cfg.usingFill ? "Entry — your fill" : "Suggested entry", val: fmt$(cfg.entry), sub: entrySub, cls: "" },
       { label: "Initial stop-loss", val: fmt$(plan.stopPrice), sub: "−" + fmtNum(cfg.stopPct, 1) + "% · risk " + fmt$(plan.initialRisk), cls: "red" },
       { label: "Stage 1 sell", val: fmt$(plan.s1Price), sub: plan.s1Shares.toLocaleString() + " sh · +" + fmtNum(cfg.tp1,1) + "% · " + fmt$(plan.s1Realized), cls: "green" },
       { label: "Adjusted stop", val: fmt$(plan.adjStop), sub: "locks in " + fmt$(plan.securedFloor) + " min", cls: "amber" }
@@ -494,6 +506,7 @@
 
     // Tech chips
     const chips = [];
+    if (cfg.usingFill) chips.push(chip("Basis", "your fill " + fmt$(cfg.entry)));
     if (entryRes.method === "technical") {
       chips.push(chip("Current", fmt$(c.current)));
       chips.push(chip("SMA 50", fmt$(c.s50)));
@@ -502,10 +515,12 @@
       chips.push(chip("ATR(14)", fmt$(c.atr)));
       chips.push(chip("Support(10d)", fmt$(c.support)));
       if (c.rsi != null) chips.push(chip("RSI(14)", fmtNum(c.rsi, 1)));
-    } else {
+    } else if (entryRes.method === "pullback") {
       chips.push(chip("Current", fmt$(c.current)));
       chips.push(chip("Pullback", fmtNum(c.pullbackPct,1) + "%"));
       chips.push(chip("Mode", "manual — no history"));
+    } else if (!cfg.usingFill) {
+      chips.push(chip("Mode", "manual price"));
     }
     $("techChips").innerHTML = chips.join("");
 
@@ -513,7 +528,10 @@
     const secured = plan.securedFloor;
     let ex = "";
     ex += "<b>Entry.</b> ";
-    if (entryRes.method === "technical") {
+    if (cfg.usingFill) {
+      ex += "using your actual fill price <b>" + fmt$(cfg.entry) + "</b> as the cost basis" +
+            (cfg.suggestedEntry != null ? " (the model's suggested entry was " + fmt$(cfg.suggestedEntry) + ")" : "") + ".";
+    } else if (entryRes.method === "technical") {
       ex += "min(current " + fmt$(c.current) + ", MA-zone " + fmt$(c.maZone) + ") − ½·ATR(" + fmt$(c.atr) +
             ") = " + fmt$(Math.min(c.current, c.maZone) - 0.5 * c.atr) + ", floored at 10-day support " + fmt$(c.support) +
             " → <b>" + fmt$(cfg.entry) + "</b>.";
@@ -556,6 +574,8 @@
     const workerUrl = $("workerUrl").value.trim();
     const manualPrice = parseFloat($("manualPrice").value);
     const pullbackPct = parseFloat($("pullbackPct").value) || 0;
+    const fillPrice = parseFloat($("fillPrice").value);
+    const usingFill = !isNaN(fillPrice) && fillPrice > 0;
 
     if (!ticker) return setStatus($("status"), "Enter a ticker.", "err");
     if (!(capital > 0)) return setStatus($("status"), "Enter total capital.", "err");
@@ -601,17 +621,24 @@
       }
       if (!isNaN(manualPrice) && manualPrice > 0) current = manualPrice;
 
-      if (current == null) {
-        throw new Error("No price available. Add a Worker URL or Twelve Data key, or enter a manual current price.");
+      if (current == null && !usingFill) {
+        throw new Error("No price available. Add a Worker URL, Twelve Data key, a manual price, or your actual fill price.");
       }
 
-      const entryRes = computeEntry(current, bars, pullbackPct, longOverride);
-      const entry = Math.round(entryRes.entry * 100) / 100;
-      const cfg = { ticker, entry, capital, stopPct, lockPct, tp1, tp2, useStage2 };
+      // Suggested entry from market data (when available); fill price overrides it as the basis.
+      let entryRes, suggestedEntry = null;
+      if (current != null) {
+        entryRes = computeEntry(current, bars, pullbackPct, longOverride);
+        suggestedEntry = Math.round(entryRes.entry * 100) / 100;
+      } else {
+        entryRes = { method: "fillonly", components: {} };
+      }
+      const entry = usingFill ? Math.round(fillPrice * 100) / 100 : suggestedEntry;
+      const cfg = { ticker, entry, suggestedEntry, usingFill, current, capital, stopPct, lockPct, tp1, tp2, useStage2 };
       const plan = buildPlan(cfg);
 
       render(entryRes, plan, cfg);
-      let msg = "Plan ready for " + ticker + ".";
+      let msg = "Plan ready for " + ticker + (usingFill ? " — anchored to your fill " + fmt$(entry) : "") + ".";
       if (plan.warn) msg += " ⚠ " + plan.warn;
       setStatus($("status"), msg, plan.warn ? "err" : "ok");
     } catch (e) {
