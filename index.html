@@ -151,10 +151,9 @@
 <div class="wrap">
   <header class="app">
     <h1>ActionTrade</h1>
-    <span class="tag">Entry price &amp; multi-stage profit-taking planner · POC</span>
+    <span class="tag">Entry price &amp; multi-stage profit-taking planner· </span>
   </header>
-  <p class="disclaimer">Educational tool for planning only — not financial advice. The suggested entry is a transparent, rules-based estimate, not a prediction. Verify every number before acting.</p>
-
+  
   <div class="grid">
     <!-- INPUTS -->
     <div class="card">
@@ -219,13 +218,6 @@
       <div class="field">
         <label for="apiKey">Twelve Data API key <span class="hint">only if not using a Worker</span></label>
         <input type="password" id="apiKey" placeholder="Paste key for live data + technicals" autocomplete="off" />
-      </div>
-      <div class="field">
-        <div class="inline">
-          <input type="checkbox" id="useProxy" />
-          <label for="useProxy" style="margin:0;font-size:13px;font-weight:600;">Route through a CORS proxy</label>
-        </div>
-        <span class="hint" style="display:block;margin-top:4px;">Turn on only if the direct fetch fails with "Failed to fetch" (an ad-blocker or network is blocking api.twelvedata.com). Note: this sends the request — including your key — through a public relay (api.allorigins.win), so use a free throwaway key. Not needed when using a Worker.</span>
       </div>
       <div class="field">
         <label for="manualPrice">Manual current price ($) <span class="hint">optional — overrides / replaces the live fetch</span></label>
@@ -424,14 +416,10 @@
       "&interval=" + interval + "&outputsize=" + outputsize + "&order=ASC&apikey=" + encodeURIComponent(key);
   }
 
-  async function fetchDaily(ticker, key, useProxy, workerUrl) {
-    let url;
-    if (workerUrl) {
-      url = workerUrl.replace(/\/+$/, "") + "/daily?ticker=" + encodeURIComponent(ticker);
-    } else {
-      const target = tdUrl(ticker, key, "1day", "100");
-      url = useProxy ? ("https://api.allorigins.win/raw?url=" + encodeURIComponent(target)) : target;
-    }
+  async function fetchDaily(ticker, key, workerUrl) {
+    const url = workerUrl
+      ? workerUrl.replace(/\/+$/, "") + "/daily?ticker=" + encodeURIComponent(ticker)
+      : tdUrl(ticker, key, "1day", "100");
     let res;
     try {
       res = await fetch(url);
@@ -442,14 +430,10 @@
     return parseTD(await res.json());
   }
 
-  async function fetchWeekly(ticker, key, useProxy, workerUrl) {
-    let url;
-    if (workerUrl) {
-      url = workerUrl.replace(/\/+$/, "") + "/weekly?ticker=" + encodeURIComponent(ticker);
-    } else {
-      const target = tdUrl(ticker, key, "1week", "60");
-      url = useProxy ? ("https://api.allorigins.win/raw?url=" + encodeURIComponent(target)) : target;
-    }
+  async function fetchWeekly(ticker, key, workerUrl) {
+    const url = workerUrl
+      ? workerUrl.replace(/\/+$/, "") + "/weekly?ticker=" + encodeURIComponent(ticker)
+      : tdUrl(ticker, key, "1week", "60");
     let res;
     try { res = await fetch(url); } catch (e) { throw new Error("BLOCKED"); }
     if (!res.ok) throw new Error("Network error " + res.status);
@@ -586,17 +570,16 @@
       let longOverride = null;
 
       if (workerUrl || key) {
-        const useProxy = !workerUrl && $("useProxy").checked; // proxy toggle only applies to the direct-AV path
-        const via = workerUrl ? "your Worker" : ("Twelve Data" + (useProxy ? " (via proxy)" : ""));
+        const via = workerUrl ? "your Worker" : "Twelve Data";
         setStatus($("dataStatus"), "Fetching daily history from " + via + "…", "");
         try {
-          bars = await fetchDaily(ticker, key, useProxy, workerUrl);
+          bars = await fetchDaily(ticker, key, workerUrl);
           current = bars[bars.length - 1].close;
           // Weekly feed → 40-week (~200-day) SMA as the long-term anchor. Optional: if it fails, fall back to daily.
           let weeklyMsg = "";
           try {
             setStatus($("dataStatus"), "Fetching weekly history for the 40-week average…", "");
-            const wbars = await fetchWeekly(ticker, key, useProxy, workerUrl);
+            const wbars = await fetchWeekly(ticker, key, workerUrl);
             const w40 = sma(wbars.map(b => b.close), 40);
             if (w40) { longOverride = { value: w40, label: "40-wk SMA (~200d)" }; weeklyMsg = " + " + wbars.length + " weekly bars (40-wk SMA " + fmt$(w40) + ")"; }
             else weeklyMsg = " (weekly history too short for a 40-wk average — used daily fallback)";
@@ -609,9 +592,7 @@
           if (e.message === "BLOCKED") {
             msg = workerUrl
               ? "Couldn't reach your Worker. Check the URL is correct and the Worker is deployed, or enter a manual price below."
-              : (useProxy
-                ? "Still blocked, even via the proxy — check your network/VPN, or enter a manual price below."
-                : "Couldn't reach Twelve Data (\"Failed to fetch\"). An ad-blocker, extension, or network is blocking api.twelvedata.com. Try an incognito window, tick \"Route through a CORS proxy\", or enter a manual price below.");
+              : "Couldn't reach Twelve Data (\"Failed to fetch\"). An ad-blocker, extension, or network may be blocking api.twelvedata.com. Try an incognito window or enter a manual price below.";
           } else {
             msg = e.message + " — enter a manual price below to proceed.";
           }
