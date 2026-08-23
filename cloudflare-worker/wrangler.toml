@@ -1,0 +1,20 @@
+# Cloudflare Worker config for the ActionTrade Twelve Data proxy.
+# Used only if you deploy with the Wrangler CLI (the dashboard path doesn't need this file).
+
+name = "actiontrade-proxy"
+main = "worker.js"
+compatibility_date = "2026-01-01"
+
+# --- Optional KV cache -------------------------------------------------------
+# Caching is optional but recommended (it protects your Alpha Vantage rate limit).
+# To enable it:
+#   1) Run:  wrangler kv namespace create CACHE
+#   2) Paste the printed id below and uncomment these three lines.
+#
+# [[kv_namespaces]]
+# binding = "CACHE"
+# id = "PASTE_YOUR_KV_NAMESPACE_ID_HERE"
+
+# --- Secret (do NOT put the key here) ----------------------------------------
+# Set your Twelve Data key as an encrypted secret instead of committing it:
+#   wrangler secret put TD_KEY

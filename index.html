@@ -1,0 +1,650 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>ActionTrade — Entry & Profit-Taking Planner</title>
+<style>
+  :root {
+    --bg: #f4f6fb;
+    --panel: #ffffff;
+    --panel-2: #f8fafc;
+    --ink: #0f172a;
+    --muted: #5b6b82;
+    --line: #e2e8f0;
+    --brand: #2563eb;
+    --brand-ink: #ffffff;
+    --green: #0f9d58;
+    --green-bg: #e6f5ec;
+    --red: #d33a2c;
+    --red-bg: #fbe9e7;
+    --amber: #b7791f;
+    --amber-bg: #fdf3e2;
+    --shadow: 0 1px 3px rgba(15,23,42,.08), 0 8px 24px rgba(15,23,42,.05);
+  }
+  :root:not([data-theme="light"]) {
+    @media (prefers-color-scheme: dark) {}
+  }
+  @media (prefers-color-scheme: dark) {
+    :root:not([data-theme="light"]) {
+      --bg: #0b1220;
+      --panel: #131c2e;
+      --panel-2: #0f1727;
+      --ink: #e8eef8;
+      --muted: #9fb0c9;
+      --line: #24314a;
+      --brand: #4b82f4;
+      --brand-ink: #04122c;
+      --green: #35c27a;
+      --green-bg: #123024;
+      --red: #f2837a;
+      --red-bg: #3a1c1a;
+      --amber: #e6b45e;
+      --amber-bg: #33280f;
+      --shadow: 0 1px 3px rgba(0,0,0,.4), 0 10px 30px rgba(0,0,0,.35);
+    }
+  }
+  :root[data-theme="dark"] {
+    --bg: #0b1220;
+    --panel: #131c2e;
+    --panel-2: #0f1727;
+    --ink: #e8eef8;
+    --muted: #9fb0c9;
+    --line: #24314a;
+    --brand: #4b82f4;
+    --brand-ink: #04122c;
+    --green: #35c27a;
+    --green-bg: #123024;
+    --red: #f2837a;
+    --red-bg: #3a1c1a;
+    --amber: #e6b45e;
+    --amber-bg: #33280f;
+    --shadow: 0 1px 3px rgba(0,0,0,.4), 0 10px 30px rgba(0,0,0,.35);
+  }
+  * { box-sizing: border-box; }
+  body {
+    margin: 0;
+    background: var(--bg);
+    color: var(--ink);
+    font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
+    line-height: 1.5;
+    -webkit-font-smoothing: antialiased;
+  }
+  .wrap { max-width: 1000px; margin: 0 auto; padding: 28px 20px 64px; }
+  header.app { display: flex; align-items: baseline; gap: 12px; flex-wrap: wrap; margin-bottom: 4px; }
+  header.app h1 { font-size: 22px; margin: 0; letter-spacing: -.02em; }
+  header.app .tag { color: var(--muted); font-size: 13px; }
+  .disclaimer { font-size: 12px; color: var(--muted); margin: 6px 0 22px; }
+  .grid { display: grid; grid-template-columns: 1fr 1fr; gap: 20px; align-items: start; }
+  @media (max-width: 760px) { .grid { grid-template-columns: 1fr; } }
+  .card {
+    background: var(--panel); border: 1px solid var(--line); border-radius: 14px;
+    padding: 20px; box-shadow: var(--shadow);
+  }
+  .card h2 { font-size: 13px; text-transform: uppercase; letter-spacing: .06em; color: var(--muted); margin: 0 0 16px; }
+  .field { margin-bottom: 14px; }
+  .field label { display: block; font-size: 13px; font-weight: 600; margin-bottom: 5px; }
+  .field .hint { font-weight: 400; color: var(--muted); font-size: 12px; }
+  .field input[type="text"], .field input[type="number"], .field input[type="password"] {
+    width: 100%; padding: 10px 12px; font-size: 15px; color: var(--ink);
+    background: var(--panel-2); border: 1px solid var(--line); border-radius: 9px; outline: none;
+  }
+  .field input:focus { border-color: var(--brand); box-shadow: 0 0 0 3px rgba(37,99,235,.15); }
+  .row2 { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
+  .inline { display: flex; align-items: center; gap: 8px; }
+  .inline input[type="checkbox"] { width: 16px; height: 16px; accent-color: var(--brand); }
+  .stage-box { border: 1px dashed var(--line); border-radius: 10px; padding: 12px; margin-top: 10px; background: var(--panel-2); }
+  button.calc {
+    width: 100%; margin-top: 6px; padding: 13px; font-size: 15px; font-weight: 700;
+    color: var(--brand-ink); background: var(--brand); border: none; border-radius: 10px; cursor: pointer;
+  }
+  button.calc:hover { filter: brightness(1.05); }
+  button.calc:disabled { opacity: .6; cursor: default; }
+  .status { font-size: 13px; margin-top: 10px; min-height: 18px; color: var(--muted); }
+  .status.err { color: var(--red); }
+  .status.ok { color: var(--green); }
+
+  /* Results */
+  #results { margin-top: 22px; display: none; }
+  .asof {
+    display: flex; flex-wrap: wrap; gap: 10px 26px; align-items: baseline;
+    background: var(--panel); border: 1px solid var(--line); border-radius: 12px;
+    padding: 14px 18px; margin-bottom: 16px; box-shadow: var(--shadow);
+  }
+  .asof .price-item { display: flex; flex-direction: column; }
+  .asof .pi-label { font-size: 11px; text-transform: uppercase; letter-spacing: .05em; color: var(--muted); }
+  .asof .pi-val { font-size: 18px; font-weight: 800; letter-spacing: -.01em; }
+  .asof .pi-val.cur { color: var(--brand); }
+  .asof .pi-sep { flex: 1 1 0; min-width: 0; }
+  .asof .pi-asof { font-size: 12px; color: var(--muted); align-self: center; }
+  .headline {
+    display: grid; grid-template-columns: repeat(4, 1fr); gap: 14px; margin-bottom: 18px;
+  }
+  @media (max-width: 760px) { .headline { grid-template-columns: 1fr 1fr; } }
+  .kpi { background: var(--panel); border: 1px solid var(--line); border-radius: 12px; padding: 14px 16px; box-shadow: var(--shadow); }
+  .kpi .k-label { font-size: 11px; text-transform: uppercase; letter-spacing: .05em; color: var(--muted); margin-bottom: 6px; }
+  .kpi .k-val { font-size: 22px; font-weight: 800; letter-spacing: -.02em; }
+  .kpi .k-sub { font-size: 12px; color: var(--muted); margin-top: 3px; }
+  .kpi.green { background: var(--green-bg); }
+  .kpi.red { background: var(--red-bg); }
+  .kpi.amber { background: var(--amber-bg); }
+
+  table.plan { width: 100%; border-collapse: collapse; font-size: 14px; }
+  table.plan th, table.plan td { text-align: right; padding: 10px 12px; border-bottom: 1px solid var(--line); }
+  table.plan th:first-child, table.plan td:first-child { text-align: left; }
+  table.plan thead th { font-size: 11px; text-transform: uppercase; letter-spacing: .05em; color: var(--muted); }
+  table.plan tbody tr:last-child td { border-bottom: none; }
+  .pos { color: var(--green); font-weight: 700; }
+  .neg { color: var(--red); font-weight: 700; }
+  .tech { display: flex; flex-wrap: wrap; gap: 10px; margin-top: 14px; }
+  .chip { font-size: 12px; color: var(--muted); background: var(--panel-2); border: 1px solid var(--line); border-radius: 999px; padding: 4px 11px; }
+  .chip b { color: var(--ink); font-weight: 700; }
+  .note { font-size: 12.5px; color: var(--muted); margin-top: 12px; }
+  .steps { font-size: 13px; color: var(--ink); }
+  .steps li { margin-bottom: 6px; }
+  details { margin-top: 14px; }
+  details summary { cursor: pointer; font-size: 13px; color: var(--brand); font-weight: 600; }
+  .mono { font-variant-numeric: tabular-nums; }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <header class="app">
+    <h1>ActionTrade</h1>
+    <span class="tag">Entry price &amp; multi-stage profit-taking planner · POC</span>
+  </header>
+  <p class="disclaimer">Educational tool for planning only — not financial advice. The suggested entry is a transparent, rules-based estimate, not a prediction. Verify every number before acting.</p>
+
+  <div class="grid">
+    <!-- INPUTS -->
+    <div class="card">
+      <h2>Trade setup</h2>
+
+      <div class="field">
+        <label for="ticker">Stock ticker</label>
+        <input type="text" id="ticker" placeholder="e.g. IONQ" value="IONQ" autocomplete="off" />
+      </div>
+
+      <div class="row2">
+        <div class="field">
+          <label for="capital">Total capital ($) <span class="hint">to invest</span></label>
+          <input type="number" id="capital" placeholder="10000" value="10000" min="0" step="100" />
+        </div>
+        <div class="field">
+          <label for="stopPct">Stop-loss (%) <span class="hint">below entry</span></label>
+          <input type="number" id="stopPct" placeholder="8" value="8" min="0.1" step="0.5" />
+        </div>
+      </div>
+
+      <div class="field">
+        <label for="lockPct">Profit-lock margin (%) <span class="hint">after stage 1, stop moves this far ABOVE entry</span></label>
+        <input type="number" id="lockPct" placeholder="4" value="4" min="0" step="0.5" />
+      </div>
+
+      <div class="stage-box">
+        <div class="inline" style="margin-bottom:8px;">
+          <strong style="font-size:13px;">Profit stage 1</strong>
+          <span class="hint" style="font-size:12px;color:var(--muted)">— sells 50% of the position</span>
+        </div>
+        <div class="field" style="margin-bottom:0;">
+          <label for="tp1">Take profit at gain (%)</label>
+          <input type="number" id="tp1" placeholder="20" value="20" min="0.1" step="1" />
+        </div>
+      </div>
+
+      <div class="stage-box">
+        <div class="inline" style="margin-bottom:8px;">
+          <input type="checkbox" id="useStage2" checked />
+          <label for="useStage2" style="margin:0;font-size:13px;font-weight:700;">Profit stage 2</label>
+          <span class="hint" style="font-size:12px;color:var(--muted)">— sells the remaining 50%</span>
+        </div>
+        <div class="field" style="margin-bottom:0;">
+          <label for="tp2">Take profit at gain (%)</label>
+          <input type="number" id="tp2" placeholder="40" value="40" min="0.1" step="1" />
+        </div>
+      </div>
+
+      <button class="calc" id="calcBtn">Calculate plan</button>
+      <div class="status" id="status"></div>
+    </div>
+
+    <!-- DATA SOURCE -->
+    <div class="card">
+      <h2>Price data</h2>
+      <div class="field">
+        <label for="workerUrl">Cloudflare Worker URL <span class="hint">recommended — hides your key &amp; caches data</span></label>
+        <input type="text" id="workerUrl" placeholder="https://actiontrade-proxy.you.workers.dev" autocomplete="off" />
+        <span class="hint" style="display:block;margin-top:4px;">If set, the app fetches through your Worker and the fields below are ignored (your key lives on the Worker, not here).</span>
+      </div>
+      <div class="field">
+        <label for="apiKey">Twelve Data API key <span class="hint">only if not using a Worker</span></label>
+        <input type="password" id="apiKey" placeholder="Paste key for live data + technicals" autocomplete="off" />
+      </div>
+      <div class="field">
+        <div class="inline">
+          <input type="checkbox" id="useProxy" />
+          <label for="useProxy" style="margin:0;font-size:13px;font-weight:600;">Route through a CORS proxy</label>
+        </div>
+        <span class="hint" style="display:block;margin-top:4px;">Turn on only if the direct fetch fails with "Failed to fetch" (an ad-blocker or network is blocking api.twelvedata.com). Note: this sends the request — including your key — through a public relay (api.allorigins.win), so use a free throwaway key. Not needed when using a Worker.</span>
+      </div>
+      <div class="field">
+        <label for="manualPrice">Manual current price ($) <span class="hint">optional — overrides / replaces the live fetch</span></label>
+        <input type="number" id="manualPrice" placeholder="e.g. 44.74" min="0" step="0.01" />
+      </div>
+      <div class="field">
+        <label for="pullbackPct">Entry pullback (%) <span class="hint">used only when no history is available</span></label>
+        <input type="number" id="pullbackPct" placeholder="3" value="3" min="0" step="0.5" />
+      </div>
+      <p class="note">
+        With a key, the app pulls the daily feed (for price, ATR, RSI, support and the 50-day average) plus the weekly feed
+        (for a 40-week ≈ 200-day average), and derives the entry from that moving-average zone
+        (it won't chase — it targets a half-ATR dip into the zone, floored at recent support).
+        Without a key, enter the current price and it applies the pullback % above.
+        Your key stays in your browser and is sent only to Twelve Data.
+      </p>
+      <div class="status" id="dataStatus"></div>
+    </div>
+  </div>
+
+  <!-- RESULTS -->
+  <div id="results">
+    <div class="asof" id="asof"></div>
+    <div class="headline" id="headline"></div>
+    <div class="card">
+      <h2>Execution plan</h2>
+      <table class="plan" id="planTable">
+        <thead>
+          <tr><th>Step</th><th>Trigger price</th><th>Shares</th><th>Cash</th><th>Realized P/L</th><th>Stop after step</th></tr>
+        </thead>
+        <tbody id="planBody"></tbody>
+      </table>
+
+      <div class="tech" id="techChips"></div>
+
+      <details>
+        <summary>How each number is calculated</summary>
+        <div class="note" id="explain"></div>
+      </details>
+    </div>
+  </div>
+</div>
+
+<script>
+(function () {
+  "use strict";
+  const $ = (id) => document.getElementById(id);
+  const fmt$ = (n) => (n < 0 ? "-$" : "$") + Math.abs(n).toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+  const fmtNum = (n, d = 2) => Number(n).toLocaleString(undefined, { minimumFractionDigits: d, maximumFractionDigits: d });
+  const setStatus = (el, msg, cls) => { el.className = "status" + (cls ? " " + cls : ""); el.textContent = msg || ""; };
+
+  // ---------- Technical helpers ----------
+  function sma(vals, period) {
+    if (vals.length < period) return null;
+    let s = 0;
+    for (let i = vals.length - period; i < vals.length; i++) s += vals[i];
+    return s / period;
+  }
+  function atr(bars, period) {
+    if (bars.length < period + 1) return null;
+    const trs = [];
+    for (let i = 1; i < bars.length; i++) {
+      const h = bars[i].high, l = bars[i].low, pc = bars[i - 1].close;
+      trs.push(Math.max(h - l, Math.abs(h - pc), Math.abs(l - pc)));
+    }
+    let s = 0;
+    for (let i = trs.length - period; i < trs.length; i++) s += trs[i];
+    return s / period;
+  }
+  function rsi(closes, period) {
+    if (closes.length < period + 1) return null;
+    let gains = 0, losses = 0;
+    const start = closes.length - period;
+    for (let i = start; i < closes.length; i++) {
+      const diff = closes[i] - closes[i - 1];
+      if (diff >= 0) gains += diff; else losses -= diff;
+    }
+    const ag = gains / period, al = losses / period;
+    if (al === 0) return 100;
+    const rs = ag / al;
+    return 100 - 100 / (1 + rs);
+  }
+  function recentSupport(bars, lookback) {
+    const n = Math.min(lookback, bars.length);
+    let lo = Infinity;
+    for (let i = bars.length - n; i < bars.length; i++) lo = Math.min(lo, bars[i].low);
+    return lo;
+  }
+
+  // ---------- Entry engine ----------
+  // Returns { entry, method, components }
+  function computeEntry(current, bars, pullbackPct, longOverride) {
+    if (bars && bars.length >= 60) {
+      const closes = bars.map(b => b.close);
+      const s50 = sma(closes, 50);
+      let sLong, longLabel;
+      if (longOverride && longOverride.value) {
+        sLong = longOverride.value;                 // 40-week (~200-day) SMA from the weekly feed
+        longLabel = longOverride.label;
+      } else {
+        const longPeriod = Math.min(200, closes.length);
+        sLong = sma(closes, longPeriod);
+        longLabel = "SMA " + longPeriod;            // fallback: longest available from daily bars
+      }
+      const a = atr(bars, 14) || 0;
+      const sup = recentSupport(bars, 10);
+      const maZone = sLong ? (s50 + sLong) / 2 : s50;
+      // Don't buy above the MA confluence; wait for a half-ATR dip; never below recent support; never above current.
+      let entry = Math.min(current, maZone) - 0.5 * a;
+      entry = Math.max(entry, sup);
+      entry = Math.min(entry, current);
+      return {
+        entry,
+        method: "technical",
+        components: { s50, sLong, longLabel, atr: a, support: sup, maZone, rsi: rsi(closes, 14), current }
+      };
+    }
+    // Fallback: simple pullback off the current price.
+    const entry = current * (1 - pullbackPct / 100);
+    return { entry, method: "pullback", components: { current, pullbackPct } };
+  }
+
+  // ---------- Full plan ----------
+  function buildPlan(cfg) {
+    const { entry, capital, stopPct, lockPct, tp1, tp2, useStage2 } = cfg;
+    const totalShares = Math.floor(capital / entry);
+    if (totalShares < 1) throw new Error("Capital is too small for even one share at the suggested entry.");
+    const cost = totalShares * entry;
+    const stopPrice = entry * (1 - stopPct / 100);
+    const riskPerShare = entry - stopPrice;
+    const initialRisk = riskPerShare * totalShares;
+
+    const stages = [];
+    const nStages = useStage2 ? 2 : 1;
+    const s1Shares = nStages === 2 ? Math.floor(totalShares / 2) : totalShares;
+    const s2Shares = totalShares - s1Shares;
+
+    // Stage 1
+    const s1Price = entry * (1 + tp1 / 100);
+    const s1Cash = s1Shares * s1Price;
+    const s1Realized = s1Shares * (s1Price - entry);
+
+    // Adjusted stop after stage 1: lock in extra profit -> stop moves above entry.
+    let warn = null;
+    let lockEff = lockPct;
+    if (lockPct >= tp1) { warn = "Profit-lock margin (" + lockPct + "%) must be below stage-1 gain (" + tp1 + "%). Clamped to breakeven."; lockEff = 0; }
+    const adjStop = entry * (1 + lockEff / 100);
+    const remainingShares = totalShares - s1Shares;
+    // Worst case if the adjusted stop is hit after stage 1:
+    const remainingAtStop = remainingShares * (adjStop - entry);
+    const securedFloor = s1Realized + remainingAtStop; // guaranteed >= s1Realized (>0)
+
+    stages.push({
+      name: "Stage 1 — sell 50%", price: s1Price, shares: s1Shares, cash: s1Cash,
+      realized: s1Realized, stopAfter: adjStop
+    });
+
+    let s2 = null;
+    if (useStage2) {
+      const s2Price = entry * (1 + tp2 / 100);
+      const s2Cash = s2Shares * s2Price;
+      const s2Realized = s2Shares * (s2Price - entry);
+      s2 = { name: "Stage 2 — sell remaining 50%", price: s2Price, shares: s2Shares, cash: s2Cash, realized: s2Realized, stopAfter: null };
+      stages.push(s2);
+    }
+
+    const totalIfAllHit = s1Realized + (s2 ? s2.realized : 0);
+
+    return {
+      totalShares, cost, stopPrice, riskPerShare, initialRisk,
+      s1Shares, s2Shares, s1Price, s1Realized, adjStop, remainingShares,
+      remainingAtStop, securedFloor, stages, s2, totalIfAllHit, warn, lockEff
+    };
+  }
+
+  // ---------- Twelve Data fetch ----------
+  // Parses a Twelve Data time_series response into OHLC bars sorted oldest -> newest.
+  function parseTD(j) {
+    if (j && (j.status === "error" || j.code)) {
+      throw new Error("Data provider: " + (j.message || "error " + (j.code || "")));
+    }
+    if (!j || !Array.isArray(j.values)) throw new Error("No data returned.");
+    const bars = j.values.map((v) => ({
+      date: v.datetime,
+      open: parseFloat(v.open),
+      high: parseFloat(v.high),
+      low: parseFloat(v.low),
+      close: parseFloat(v.close)
+    })).filter((b) => isFinite(b.close));
+    bars.sort((a, b) => (a.date < b.date ? -1 : a.date > b.date ? 1 : 0)); // robust to DESC/ASC ordering
+    return bars;
+  }
+
+  function tdUrl(ticker, key, interval, outputsize) {
+    return "https://api.twelvedata.com/time_series?symbol=" + encodeURIComponent(ticker) +
+      "&interval=" + interval + "&outputsize=" + outputsize + "&order=ASC&apikey=" + encodeURIComponent(key);
+  }
+
+  async function fetchDaily(ticker, key, useProxy, workerUrl) {
+    let url;
+    if (workerUrl) {
+      url = workerUrl.replace(/\/+$/, "") + "/daily?ticker=" + encodeURIComponent(ticker);
+    } else {
+      const target = tdUrl(ticker, key, "1day", "100");
+      url = useProxy ? ("https://api.allorigins.win/raw?url=" + encodeURIComponent(target)) : target;
+    }
+    let res;
+    try {
+      res = await fetch(url);
+    } catch (e) {
+      throw new Error("BLOCKED"); // network/CORS failure ("Failed to fetch")
+    }
+    if (!res.ok) throw new Error("Network error " + res.status);
+    return parseTD(await res.json());
+  }
+
+  async function fetchWeekly(ticker, key, useProxy, workerUrl) {
+    let url;
+    if (workerUrl) {
+      url = workerUrl.replace(/\/+$/, "") + "/weekly?ticker=" + encodeURIComponent(ticker);
+    } else {
+      const target = tdUrl(ticker, key, "1week", "60");
+      url = useProxy ? ("https://api.allorigins.win/raw?url=" + encodeURIComponent(target)) : target;
+    }
+    let res;
+    try { res = await fetch(url); } catch (e) { throw new Error("BLOCKED"); }
+    if (!res.ok) throw new Error("Network error " + res.status);
+    return parseTD(await res.json());
+  }
+
+  // ---------- Render ----------
+  function render(entryRes, plan, cfg) {
+    const c = entryRes.components;
+
+    // As-of price strip — the prices at a glance
+    const priceItems = [
+      { label: "Current price", val: fmt$(c.current), cls: "cur" },
+      { label: "Suggested entry", val: fmt$(cfg.entry), cls: "" },
+      { label: "Take-profit 1 (+" + fmtNum(cfg.tp1,1) + "%)", val: fmt$(plan.s1Price), cls: "" }
+    ];
+    if (plan.s2) priceItems.push({ label: "Take-profit 2 (+" + fmtNum(cfg.tp2,1) + "%)", val: fmt$(plan.s2.price), cls: "" });
+    $("asof").innerHTML =
+      priceItems.map(pi =>
+        '<div class="price-item"><span class="pi-label">' + pi.label + '</span>' +
+        '<span class="pi-val ' + pi.cls + ' mono">' + pi.val + '</span></div>'
+      ).join("") +
+      '<span class="pi-sep"></span>' +
+      '<span class="pi-asof">' + (entryRes.method === "technical" ? "live daily data" : "manual price") + ' · ' + cfg.ticker + '</span>';
+
+    // Headline KPIs (the 4 required outputs)
+    const hl = [
+      { label: "Suggested entry", val: fmt$(cfg.entry), sub: entryRes.method === "technical" ? "half-ATR dip into MA zone" : "pullback off current", cls: "" },
+      { label: "Initial stop-loss", val: fmt$(plan.stopPrice), sub: "−" + fmtNum(cfg.stopPct, 1) + "% · risk " + fmt$(plan.initialRisk), cls: "red" },
+      { label: "Stage 1 sell", val: fmt$(plan.s1Price), sub: plan.s1Shares.toLocaleString() + " sh · +" + fmtNum(cfg.tp1,1) + "% · " + fmt$(plan.s1Realized), cls: "green" },
+      { label: "Adjusted stop", val: fmt$(plan.adjStop), sub: "locks in " + fmt$(plan.securedFloor) + " min", cls: "amber" }
+    ];
+    $("headline").innerHTML = hl.map(k =>
+      '<div class="kpi ' + k.cls + '"><div class="k-label">' + k.label + '</div>' +
+      '<div class="k-val mono">' + k.val + '</div><div class="k-sub">' + k.sub + '</div></div>'
+    ).join("");
+
+    // Plan table
+    const rows = [];
+    rows.push(
+      '<tr><td><b>Entry</b></td><td class="mono">' + fmt$(cfg.entry) + '</td><td class="mono">' +
+      plan.totalShares.toLocaleString() + ' buy</td><td class="mono">' + fmt$(-plan.cost) +
+      '</td><td>—</td><td class="mono">' + fmt$(plan.stopPrice) + '</td></tr>'
+    );
+    plan.stages.forEach((s) => {
+      rows.push(
+        '<tr><td>' + s.name + '</td><td class="mono">' + fmt$(s.price) + '</td><td class="mono">' +
+        s.shares.toLocaleString() + ' sell</td><td class="mono">' + fmt$(s.cash) + '</td>' +
+        '<td class="mono pos">' + fmt$(s.realized) + '</td><td class="mono">' +
+        (s.stopAfter != null ? fmt$(s.stopAfter) : "closed") + '</td></tr>'
+      );
+    });
+    rows.push(
+      '<tr><td><b>If all targets hit</b></td><td>—</td><td>—</td><td>—</td><td class="mono pos"><b>' +
+      fmt$(plan.totalIfAllHit) + '</b></td><td>—</td></tr>'
+    );
+    $("planBody").innerHTML = rows.join("");
+
+    // Tech chips
+    const chips = [];
+    if (entryRes.method === "technical") {
+      chips.push(chip("Current", fmt$(c.current)));
+      chips.push(chip("SMA 50", fmt$(c.s50)));
+      if (c.sLong) chips.push(chip(c.longLabel, fmt$(c.sLong)));
+      chips.push(chip("MA zone", fmt$(c.maZone)));
+      chips.push(chip("ATR(14)", fmt$(c.atr)));
+      chips.push(chip("Support(10d)", fmt$(c.support)));
+      if (c.rsi != null) chips.push(chip("RSI(14)", fmtNum(c.rsi, 1)));
+    } else {
+      chips.push(chip("Current", fmt$(c.current)));
+      chips.push(chip("Pullback", fmtNum(c.pullbackPct,1) + "%"));
+      chips.push(chip("Mode", "manual — no history"));
+    }
+    $("techChips").innerHTML = chips.join("");
+
+    // Explanation
+    const secured = plan.securedFloor;
+    let ex = "";
+    ex += "<b>Entry.</b> ";
+    if (entryRes.method === "technical") {
+      ex += "min(current " + fmt$(c.current) + ", MA-zone " + fmt$(c.maZone) + ") − ½·ATR(" + fmt$(c.atr) +
+            ") = " + fmt$(Math.min(c.current, c.maZone) - 0.5 * c.atr) + ", floored at 10-day support " + fmt$(c.support) +
+            " → <b>" + fmt$(cfg.entry) + "</b>.";
+    } else {
+      ex += "current " + fmt$(c.current) + " × (1 − " + fmtNum(c.pullbackPct,1) + "%) = <b>" + fmt$(cfg.entry) + "</b>.";
+    }
+    ex += "<br><b>Shares.</b> floor(capital " + fmt$(cfg.capital) + " ÷ entry " + fmt$(cfg.entry) + ") = <b>" +
+          plan.totalShares.toLocaleString() + "</b> shares (cost " + fmt$(plan.cost) + ").";
+    ex += "<br><b>Initial stop.</b> entry × (1 − " + fmtNum(cfg.stopPct,1) + "%) = <b>" + fmt$(plan.stopPrice) +
+          "</b>; total risk " + fmt$(plan.initialRisk) + ".";
+    ex += "<br><b>Stage 1.</b> entry × (1 + " + fmtNum(cfg.tp1,1) + "%) = " + fmt$(plan.s1Price) + "; sell " +
+          plan.s1Shares.toLocaleString() + " shares → realized <b>" + fmt$(plan.s1Realized) + "</b>.";
+    ex += "<br><b>Adjusted stop.</b> entry × (1 + " + fmtNum(plan.lockEff,1) + "%) = <b>" + fmt$(plan.adjStop) +
+          "</b>. If it's hit, the remaining " + plan.remainingShares.toLocaleString() + " shares still exit at +" +
+          fmtNum(plan.lockEff,1) + "% (" + fmt$(plan.remainingAtStop) + "), so worst-case total from here is <b>" +
+          fmt$(secured) + "</b> — the stage-1 profit is secured plus a margin.";
+    if (plan.s2) {
+      ex += "<br><b>Stage 2.</b> entry × (1 + " + fmtNum(cfg.tp2,1) + "%) = " + fmt$(plan.s2.price) + "; sell remaining " +
+            plan.s2.shares.toLocaleString() + " shares → realized " + fmt$(plan.s2.realized) + ". Position closed.";
+    }
+    $("explain").innerHTML = ex;
+
+    $("results").style.display = "block";
+  }
+  function chip(label, val) { return '<span class="chip">' + label + ' <b class="mono">' + val + '</b></span>'; }
+
+  // ---------- Orchestration ----------
+  async function run() {
+    const btn = $("calcBtn");
+    setStatus($("status"), "", "");
+    setStatus($("dataStatus"), "", "");
+    const ticker = $("ticker").value.trim().toUpperCase();
+    const capital = parseFloat($("capital").value);
+    const stopPct = parseFloat($("stopPct").value);
+    const lockPct = parseFloat($("lockPct").value);
+    const tp1 = parseFloat($("tp1").value);
+    const useStage2 = $("useStage2").checked;
+    const tp2 = parseFloat($("tp2").value);
+    const key = $("apiKey").value.trim();
+    const workerUrl = $("workerUrl").value.trim();
+    const manualPrice = parseFloat($("manualPrice").value);
+    const pullbackPct = parseFloat($("pullbackPct").value) || 0;
+
+    if (!ticker) return setStatus($("status"), "Enter a ticker.", "err");
+    if (!(capital > 0)) return setStatus($("status"), "Enter total capital.", "err");
+    if (!(stopPct > 0)) return setStatus($("status"), "Enter a stop-loss %.", "err");
+    if (!(tp1 > 0)) return setStatus($("status"), "Enter a stage-1 profit %.", "err");
+    if (useStage2 && !(tp2 > tp1)) return setStatus($("status"), "Stage-2 % should be greater than stage-1 %.", "err");
+
+    btn.disabled = true; btn.textContent = "Working…";
+    try {
+      let bars = null;
+      let current = null;
+      let longOverride = null;
+
+      if (workerUrl || key) {
+        const useProxy = !workerUrl && $("useProxy").checked; // proxy toggle only applies to the direct-AV path
+        const via = workerUrl ? "your Worker" : ("Twelve Data" + (useProxy ? " (via proxy)" : ""));
+        setStatus($("dataStatus"), "Fetching daily history from " + via + "…", "");
+        try {
+          bars = await fetchDaily(ticker, key, useProxy, workerUrl);
+          current = bars[bars.length - 1].close;
+          // Weekly feed → 40-week (~200-day) SMA as the long-term anchor. Optional: if it fails, fall back to daily.
+          let weeklyMsg = "";
+          try {
+            setStatus($("dataStatus"), "Fetching weekly history for the 40-week average…", "");
+            const wbars = await fetchWeekly(ticker, key, useProxy, workerUrl);
+            const w40 = sma(wbars.map(b => b.close), 40);
+            if (w40) { longOverride = { value: w40, label: "40-wk SMA (~200d)" }; weeklyMsg = " + " + wbars.length + " weekly bars (40-wk SMA " + fmt$(w40) + ")"; }
+            else weeklyMsg = " (weekly history too short for a 40-wk average — used daily fallback)";
+          } catch (e2) {
+            weeklyMsg = " (weekly fetch skipped: " + (e2.message === "BLOCKED" ? "blocked" : e2.message) + " — used daily fallback)";
+          }
+          setStatus($("dataStatus"), "Loaded " + bars.length + " daily bars" + weeklyMsg + ". Latest close " + fmt$(current) + ".", "ok");
+        } catch (e) {
+          let msg;
+          if (e.message === "BLOCKED") {
+            msg = workerUrl
+              ? "Couldn't reach your Worker. Check the URL is correct and the Worker is deployed, or enter a manual price below."
+              : (useProxy
+                ? "Still blocked, even via the proxy — check your network/VPN, or enter a manual price below."
+                : "Couldn't reach Twelve Data (\"Failed to fetch\"). An ad-blocker, extension, or network is blocking api.twelvedata.com. Try an incognito window, tick \"Route through a CORS proxy\", or enter a manual price below.");
+          } else {
+            msg = e.message + " — enter a manual price below to proceed.";
+          }
+          setStatus($("dataStatus"), msg, "err");
+        }
+      }
+      if (!isNaN(manualPrice) && manualPrice > 0) current = manualPrice;
+
+      if (current == null) {
+        throw new Error("No price available. Add a Worker URL or Twelve Data key, or enter a manual current price.");
+      }
+
+      const entryRes = computeEntry(current, bars, pullbackPct, longOverride);
+      const entry = Math.round(entryRes.entry * 100) / 100;
+      const cfg = { ticker, entry, capital, stopPct, lockPct, tp1, tp2, useStage2 };
+      const plan = buildPlan(cfg);
+
+      render(entryRes, plan, cfg);
+      let msg = "Plan ready for " + ticker + ".";
+      if (plan.warn) msg += " ⚠ " + plan.warn;
+      setStatus($("status"), msg, plan.warn ? "err" : "ok");
+    } catch (e) {
+      setStatus($("status"), e.message, "err");
+    } finally {
+      btn.disabled = false; btn.textContent = "Calculate plan";
+    }
+  }
+
+  $("calcBtn").addEventListener("click", run);
+  document.addEventListener("keydown", (e) => { if (e.key === "Enter" && e.target.tagName === "INPUT") run(); });
+  // Expose the pure engine for testing / reuse.
+  window.ActionTrade = { computeEntry, buildPlan, sma, atr, rsi, recentSupport };
+})();
+</script>
+</body>
+</html>
