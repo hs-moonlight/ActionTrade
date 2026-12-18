@@ -115,6 +115,9 @@
   .asof .pi-label { font-size: 11px; text-transform: uppercase; letter-spacing: .05em; color: var(--muted); }
   .asof .pi-val { font-size: 18px; font-weight: 800; letter-spacing: -.01em; }
   .asof .pi-val.cur { color: var(--brand); }
+  .asof .pi-chg { font-size: 12.5px; font-weight: 700; margin-left: 4px; }
+  .asof .pi-chg.pos { color: var(--green); }
+  .asof .pi-chg.neg { color: var(--red); }
   .asof .pi-sep { flex: 1 1 0; min-width: 0; }
   .asof .pi-asof { font-size: 12px; color: var(--muted); align-self: center; }
   .headline {
@@ -253,7 +256,12 @@
   <div id="results">
     <div class="asof" id="asof"></div>
     <div class="headline" id="headline"></div>
-    <div class="card">
+    <div class="card" id="chartCard" style="display:none;">
+      <h2>Price chart</h2>
+      <div id="chart"></div>
+      <div class="note" id="chartLegend"></div>
+    </div>
+    <div class="card" style="margin-top:18px;">
       <h2>Execution plan</h2>
       <table class="plan" id="planTable">
         <thead>
@@ -349,6 +357,21 @@
     const macdNow = line.length ? line[line.length - 1] : null;
     if (macdNow == null || signal == null) return null;
     return { macd: macdNow, signal: signal, hist: macdNow - signal };
+  }
+  // Full MACD/signal/histogram series aligned to closes (nulls before each is defined).
+  function macdSeries(closes, fast, slow, sig) {
+    fast = fast || 12; slow = slow || 26; sig = sig || 9;
+    const ef = emaSeries(closes, fast), es = emaSeries(closes, slow);
+    const line = closes.map((_, i) => (ef[i] != null && es[i] != null) ? ef[i] - es[i] : null);
+    const firstIdx = line.findIndex(v => v != null);
+    const signal = new Array(closes.length).fill(null);
+    if (firstIdx !== -1) {
+      const compact = line.slice(firstIdx);
+      const sigC = emaSeries(compact, sig);
+      for (let i = 0; i < sigC.length; i++) if (sigC[i] != null) signal[firstIdx + i] = sigC[i];
+    }
+    const hist = closes.map((_, i) => (line[i] != null && signal[i] != null) ? line[i] - signal[i] : null);
+    return { line: line, signal: signal, hist: hist };
   }
   // Momentum/trend signals + EMA reference levels from daily bars.
   function computeSignals(bars) {
@@ -509,7 +532,18 @@
 
     // As-of price strip — the prices at a glance
     const priceItems = [];
-    if (cfg.current != null) priceItems.push({ label: "Current price", val: fmt$(cfg.current), cls: "cur" });
+    if (cfg.current != null) {
+      let chg = "";
+      if (cfg.prevClose != null && cfg.prevClose > 0) {
+        const d = cfg.current - cfg.prevClose;
+        const p = (d / cfg.prevClose) * 100;
+        const sign = d >= 0 ? "+" : "−";
+        const cls = d >= 0 ? "pos" : "neg";
+        chg = ' <span class="pi-chg ' + cls + '">' + sign + fmt$(Math.abs(d)) +
+              " (" + sign + fmtNum(Math.abs(p), 2) + "%)</span>";
+      }
+      priceItems.push({ label: "Current price", val: fmt$(cfg.current) + chg, cls: "cur" });
+    }
     priceItems.push({ label: cfg.usingFill ? "Entry — your fill" : "Suggested entry", val: fmt$(cfg.entry), cls: "" });
     if (cfg.usingFill && cfg.suggestedEntry != null) priceItems.push({ label: "(suggested was)", val: fmt$(cfg.suggestedEntry), cls: "" });
     priceItems.push({ label: "Take-profit 1 (+" + fmtNum(cfg.tp1,1) + "%)", val: fmt$(plan.s1Price), cls: "" });
@@ -609,6 +643,10 @@
             plan.s2.shares.toLocaleString() + " shares → realized " + fmt$(plan.s2.realized) + ". Position closed.";
     }
     $("explain").innerHTML = ex;
+
+    const chart = (cfg.bars && cfg.bars.length) ? buildChartSVG(cfg.bars, cfg, plan) : null;
+    if (chart) { $("chart").innerHTML = chart.svg; $("chartLegend").innerHTML = chart.legend; $("chartCard").style.display = "block"; }
+    else { $("chartCard").style.display = "none"; }
 
     renderSignals(cfg.signals);
     $("results").style.display = "block";
@@ -748,7 +786,8 @@
       }
       const entry = usingFill ? Math.round(fillPrice * 100) / 100 : suggestedEntry;
       const signals = (bars && bars.length) ? computeSignals(bars) : null;
-      const cfg = { ticker, entry, suggestedEntry, usingFill, current, capital, stopPct, lockPct, tp1, tp2, useStage2, signals };
+      const prevClose = (bars && bars.length >= 2) ? bars[bars.length - 2].close : null;
+      const cfg = { ticker, entry, suggestedEntry, usingFill, current, prevClose, bars, capital, stopPct, lockPct, tp1, tp2, useStage2, signals };
       const plan = buildPlan(cfg);
 
       render(entryRes, plan, cfg);
@@ -764,8 +803,110 @@
 
   $("calcBtn").addEventListener("click", run);
   document.addEventListener("keydown", (e) => { if (e.key === "Enter" && e.target.tagName === "INPUT") run(); });
+  // ---------- Price chart (inline SVG) ----------
+  function buildChartSVG(bars, cfg, plan) {
+    if (!bars || bars.length < 30) return null;
+    const closesFull = bars.map(b => b.close);
+    const N = Math.min(120, bars.length);
+    const start = bars.length - N;
+    const win = bars.slice(start);
+    const closes = win.map(b => b.close);
+    const dates = win.map(b => b.date);
+    const e50 = emaSeries(closesFull, 50).slice(start);
+    const e200 = emaSeries(closesFull, 200).slice(start);
+    const ms = macdSeries(closesFull, 12, 26, 9);
+    const macdLine = ms.line.slice(start), macdSig = ms.signal.slice(start), macdHist = ms.hist.slice(start);
+
+    const W = 900, padL = 56, padR = 74, padT = 14;
+    const priceH = 300, gap = 26, macdH = 110, dateH = 22;
+    const priceTop = padT, priceBot = priceTop + priceH;
+    const macdTop = priceBot + gap, macdBot = macdTop + macdH;
+    const H = macdBot + dateH;
+    const plotL = padL, plotR = W - padR;
+    const xAt = (i) => plotL + (N <= 1 ? 0 : (i / (N - 1)) * (plotR - plotL));
+
+    const vals = [];
+    closes.forEach(v => vals.push(v));
+    e50.forEach(v => { if (v != null) vals.push(v); });
+    e200.forEach(v => { if (v != null) vals.push(v); });
+    if (cfg.entry) vals.push(cfg.entry);
+    if (plan.stopPrice) vals.push(plan.stopPrice);
+    let yMin = Math.min.apply(null, vals), yMax = Math.max.apply(null, vals);
+    const padY = (yMax - yMin) * 0.06 || 1; yMin -= padY; yMax += padY;
+    const yAt = (v) => priceBot - ((v - yMin) / (yMax - yMin)) * (priceBot - priceTop);
+
+    const poly = (arr, yf) => {
+      let d = "", pen = false;
+      for (let i = 0; i < arr.length; i++) {
+        if (arr[i] == null) { pen = false; continue; }
+        d += (pen ? " L" : " M") + xAt(i).toFixed(1) + " " + yf(arr[i]).toFixed(1); pen = true;
+      }
+      return d.trim();
+    };
+
+    let s = '<svg viewBox="0 0 ' + W + ' ' + H + '" width="100%" preserveAspectRatio="xMidYMid meet">';
+    s += '<style>.grid{stroke:var(--line);stroke-width:1}.axtxt{fill:var(--muted);font-size:11px}'
+      + '.lvltxt{font-size:11px;font-weight:700}.price{fill:none;stroke:var(--ink);stroke-width:1.8}'
+      + '.e50{fill:none;stroke:var(--brand);stroke-width:1.4}.e200{fill:none;stroke:var(--muted);stroke-width:1.4}'
+      + '.mline{fill:none;stroke:var(--brand);stroke-width:1.4}.msig{fill:none;stroke:var(--amber);stroke-width:1.4}</style>';
+
+    for (let g = 0; g <= 4; g++) {
+      const v = yMin + (g / 4) * (yMax - yMin), y = yAt(v);
+      s += '<line class="grid" x1="' + plotL + '" y1="' + y.toFixed(1) + '" x2="' + plotR + '" y2="' + y.toFixed(1) + '" opacity="0.5"/>';
+      s += '<text class="axtxt" x="' + (plotL - 6) + '" y="' + (y + 3).toFixed(1) + '" text-anchor="end">' + fmt$(v) + '</text>';
+    }
+    s += '<path class="price" d="' + poly(closes, yAt) + '"/>';
+    if (e50.some(v => v != null)) s += '<path class="e50" d="' + poly(e50, yAt) + '"/>';
+    if (e200.some(v => v != null)) s += '<path class="e200" d="' + poly(e200, yAt) + '"/>';
+
+    const levels = [
+      { lbl: "Entry", v: cfg.entry, col: "#8b5cf6" },
+      { lbl: "Stop", v: plan.stopPrice, col: "var(--red)" },
+      { lbl: "TP1", v: plan.s1Price, col: "var(--green)" },
+      { lbl: "Adj stop", v: plan.adjStop, col: "var(--amber)" }
+    ];
+    if (plan.s2) levels.push({ lbl: "TP2", v: plan.s2.price, col: "var(--green)" });
+    const offNote = [];
+    levels.forEach(L => {
+      if (L.v == null) return;
+      if (L.v >= yMin && L.v <= yMax) {
+        const y = yAt(L.v);
+        s += '<line x1="' + plotL + '" y1="' + y.toFixed(1) + '" x2="' + plotR + '" y2="' + y.toFixed(1) + '" stroke="' + L.col + '" stroke-width="1.2" stroke-dasharray="5 4"/>';
+        s += '<text class="lvltxt" x="' + (plotR + 4) + '" y="' + (y + 3).toFixed(1) + '" fill="' + L.col + '">' + L.lbl + '</text>';
+      } else offNote.push(L.lbl + " " + fmt$(L.v) + (L.v > yMax ? " ↑" : " ↓"));
+    });
+    s += '<circle cx="' + xAt(N - 1).toFixed(1) + '" cy="' + yAt(closes[closes.length - 1]).toFixed(1) + '" r="3.5" fill="var(--brand)"/>';
+
+    const mv = [];
+    [macdLine, macdSig, macdHist].forEach(a => a.forEach(v => { if (v != null) mv.push(Math.abs(v)); }));
+    const mMax = mv.length ? Math.max.apply(null, mv) : 1;
+    const mMid = (macdTop + macdBot) / 2, mScale = (macdH / 2 - 6) / (mMax || 1);
+    const myAt = (v) => mMid - v * mScale;
+    s += '<line class="grid" x1="' + plotL + '" y1="' + mMid.toFixed(1) + '" x2="' + plotR + '" y2="' + mMid.toFixed(1) + '"/>';
+    s += '<text class="axtxt" x="' + (plotL - 6) + '" y="' + (mMid + 3).toFixed(1) + '" text-anchor="end">MACD 0</text>';
+    const bw = Math.max(1, (plotR - plotL) / N * 0.6);
+    for (let i = 0; i < N; i++) {
+      if (macdHist[i] == null) continue;
+      const y = myAt(macdHist[i]), yy = Math.min(y, mMid), h = Math.max(0.5, Math.abs(y - mMid));
+      s += '<rect x="' + (xAt(i) - bw / 2).toFixed(1) + '" y="' + yy.toFixed(1) + '" width="' + bw.toFixed(1) + '" height="' + h.toFixed(1) + '" fill="' + (macdHist[i] >= 0 ? "var(--green)" : "var(--red)") + '" opacity="0.55"/>';
+    }
+    s += '<path class="mline" d="' + poly(macdLine, myAt) + '"/><path class="msig" d="' + poly(macdSig, myAt) + '"/>';
+    [0, Math.floor((N - 1) / 2), N - 1].forEach((i, k) => {
+      const anc = k === 0 ? "start" : (k === 2 ? "end" : "middle");
+      s += '<text class="axtxt" x="' + xAt(i).toFixed(1) + '" y="' + (macdBot + 15) + '" text-anchor="' + anc + '">' + dates[i] + '</text>';
+    });
+    s += '</svg>';
+
+    const leg = (c, t) => '<span style="display:inline-flex;align-items:center;gap:5px;margin-right:14px"><span style="width:14px;border-top:3px solid ' + c + ';display:inline-block"></span>' + t + '</span>';
+    let legend = '<div style="margin-top:8px">' + leg("var(--ink)", "Price") + leg("var(--brand)", "50-day EMA") + leg("var(--muted)", "200-day EMA") + '</div>'
+      + '<div style="margin-top:4px">' + leg("#8b5cf6", "Entry") + leg("var(--red)", "Stop") + leg("var(--green)", "Profit targets") + leg("var(--amber)", "Adjusted stop") + '</div>'
+      + '<div style="margin-top:6px">Lower panel: MACD (blue) vs signal (amber); histogram = their difference. Last ' + N + ' trading days.</div>';
+    if (offNote.length) legend += '<div style="margin-top:4px">Off-scale levels: ' + offNote.join(" · ") + '</div>';
+    return { svg: s, legend: legend };
+  }
+
   // Expose the pure engine for testing / reuse.
-  window.ActionTrade = { computeEntry, buildPlan, sma, atr, rsi, recentSupport, ema, macd, computeSignals };
+  window.ActionTrade = { computeEntry, buildPlan, sma, atr, rsi, recentSupport, ema, macd, macdSeries, computeSignals, buildChartSVG };
 })();
 </script>
 </body>
