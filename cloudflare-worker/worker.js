@@ -8,7 +8,7 @@
  *     (weekly data changes rarely; daily data is fine cached for a few minutes).
  *
  * Routes:
- *   GET /daily?ticker=IONQ    -> Twelve Data time_series, interval=1day  (last 100 bars)
+ *   GET /daily?ticker=IONQ    -> Twelve Data time_series, interval=1day  (last 250 bars)
  *   GET /weekly?ticker=IONQ   -> Twelve Data time_series, interval=1week (last 60 bars)
  *
  * Bindings expected:
@@ -44,7 +44,7 @@ export default {
     const ticker = (url.searchParams.get("ticker") || "").toUpperCase().trim();
 
     let interval, outputsize;
-    if (path.endsWith("/daily")) { interval = "1day"; outputsize = "100"; }
+    if (path.endsWith("/daily")) { interval = "1day"; outputsize = "250"; }
     else if (path.endsWith("/weekly")) { interval = "1week"; outputsize = "60"; }
     else return json({ error: "Use /daily?ticker=SYM or /weekly?ticker=SYM" }, 404, cors);
 

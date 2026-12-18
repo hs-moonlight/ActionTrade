@@ -145,6 +145,10 @@
   details { margin-top: 14px; }
   details summary { cursor: pointer; font-size: 13px; color: var(--brand); font-weight: 600; }
   .mono { font-variant-numeric: tabular-nums; }
+  .badge { display:inline-block; font-size:12.5px; font-weight:600; border-radius:999px; padding:5px 12px; margin:4px 6px 4px 0; border:1px solid var(--line); }
+  .badge.bull { background:var(--green-bg); color:var(--green); border-color:transparent; }
+  .badge.bear { background:var(--red-bg); color:var(--red); border-color:transparent; }
+  .badge.neutral { background:var(--panel-2); color:var(--muted); }
 </style>
 </head>
 <body>
@@ -265,6 +269,11 @@
         <div class="note" id="explain"></div>
       </details>
     </div>
+
+    <div class="card" id="signalsCard" style="margin-top:18px; display:none;">
+      <h2>Momentum &amp; trend</h2>
+      <div id="signalsBody"></div>
+    </div>
   </div>
 </div>
 
@@ -312,6 +321,53 @@
     let lo = Infinity;
     for (let i = bars.length - n; i < bars.length; i++) lo = Math.min(lo, bars[i].low);
     return lo;
+  }
+  // Exponential moving average series (SMA-seeded); nulls before the seed index.
+  function emaSeries(values, period) {
+    if (values.length < period) return [];
+    const k = 2 / (period + 1);
+    const out = new Array(values.length).fill(null);
+    let e = 0;
+    for (let i = 0; i < period; i++) e += values[i];
+    e /= period;
+    out[period - 1] = e;
+    for (let i = period; i < values.length; i++) { e = values[i] * k + e * (1 - k); out[i] = e; }
+    return out;
+  }
+  function ema(values, period) {
+    const s = emaSeries(values, period);
+    return s.length ? s[s.length - 1] : null;
+  }
+  // MACD(fast,slow,signal): returns latest macd line, signal line, histogram.
+  function macd(closes, fast, slow, sig) {
+    fast = fast || 12; slow = slow || 26; sig = sig || 9;
+    if (closes.length < slow + sig) return null;
+    const ef = emaSeries(closes, fast), es = emaSeries(closes, slow);
+    const line = closes.map((_, i) => (ef[i] != null && es[i] != null) ? ef[i] - es[i] : null).filter(v => v != null);
+    const sigS = emaSeries(line, sig);
+    const signal = sigS.length ? sigS[sigS.length - 1] : null;
+    const macdNow = line.length ? line[line.length - 1] : null;
+    if (macdNow == null || signal == null) return null;
+    return { macd: macdNow, signal: signal, hist: macdNow - signal };
+  }
+  // Momentum/trend signals + EMA reference levels from daily bars.
+  function computeSignals(bars) {
+    if (!bars || bars.length < 35) return null;
+    const closes = bars.map(b => b.close);
+    const price = closes[closes.length - 1];
+    const e50 = closes.length >= 50 ? ema(closes, 50) : null;
+    const e200 = closes.length >= 200 ? ema(closes, 200) : null;
+    const m = macd(closes, 12, 26, 9);
+    return {
+      price: price,
+      ema50: e50, ema200: e200,
+      macd: m ? m.macd : null, signal: m ? m.signal : null, hist: m ? m.hist : null,
+      macdAboveSignal: m ? (m.macd > m.signal) : null,
+      macdAboveZero: m ? (m.macd > 0) : null,
+      priceAboveE50: e50 != null ? (price > e50) : null,
+      priceAboveE200: e200 != null ? (price > e200) : null,
+      emaCross: (e50 != null && e200 != null) ? (e50 >= e200 ? "golden" : "death") : null
+    };
   }
 
   // ---------- Entry engine ----------
@@ -426,7 +482,7 @@
   async function fetchDaily(ticker, key, workerUrl) {
     const url = workerUrl
       ? workerUrl.replace(/\/+$/, "") + "/daily?ticker=" + encodeURIComponent(ticker)
-      : tdUrl(ticker, key, "1day", "100");
+      : tdUrl(ticker, key, "1day", "250");
     let res;
     try {
       res = await fetch(url);
@@ -554,7 +610,64 @@
     }
     $("explain").innerHTML = ex;
 
+    renderSignals(cfg.signals);
     $("results").style.display = "block";
+  }
+
+  function renderSignals(sig) {
+    const card = $("signalsCard");
+    if (!sig) { card.style.display = "none"; return; }
+    const badge = (label, bull) =>
+      '<span class="badge ' + (bull == null ? "neutral" : (bull ? "bull" : "bear")) + '">' + label + '</span>';
+
+    const badges = [];
+    if (sig.macd != null) {
+      badges.push(badge("MACD " + (sig.macdAboveSignal ? "▲ above" : "▼ below") + " signal — " +
+        (sig.macdAboveSignal ? "bullish" : "bearish") + " momentum", sig.macdAboveSignal));
+      badges.push(badge("MACD " + (sig.macdAboveZero ? "above" : "below") + " zero — " +
+        (sig.macdAboveZero ? "bullish" : "bearish") + " regime", sig.macdAboveZero));
+    }
+    if (sig.priceAboveE50 != null) badges.push(badge("Price " + (sig.priceAboveE50 ? "above" : "below") + " 50-day EMA", sig.priceAboveE50));
+    if (sig.priceAboveE200 != null) badges.push(badge("Price " + (sig.priceAboveE200 ? "above" : "below") + " 200-day EMA", sig.priceAboveE200));
+    if (sig.emaCross) badges.push(badge(sig.emaCross === "golden"
+      ? "Golden cross — 50 EMA above 200 EMA" : "Death cross — 50 EMA below 200 EMA", sig.emaCross === "golden"));
+
+    // Composite momentum read
+    let score = 0, tot = 0;
+    [sig.macdAboveSignal, sig.macdAboveZero, sig.priceAboveE50, sig.priceAboveE200].forEach(v => { if (v != null) { tot++; if (v) score++; } });
+    let verdict = "Mixed", vcls = "neutral";
+    if (tot) { const r = score / tot; if (r >= 0.75) { verdict = "Bullish"; vcls = "bull"; } else if (r <= 0.25) { verdict = "Bearish"; vcls = "bear"; } }
+
+    const chips = [];
+    if (sig.macd != null) {
+      chips.push(chip("MACD", sig.macd.toFixed(3)));
+      chips.push(chip("Signal", sig.signal.toFixed(3)));
+      chips.push(chip("Histogram", sig.hist.toFixed(3)));
+    }
+    if (sig.ema50 != null) chips.push(chip("50-day EMA", fmt$(sig.ema50)));
+    chips.push(chip("200-day EMA", sig.ema200 != null ? fmt$(sig.ema200) : "n/a — need ≥200 bars"));
+
+    // Entry / exit reference lines from the EMAs
+    const sup = [];
+    if (sig.ema50 != null) sup.push("50-day EMA " + fmt$(sig.ema50));
+    if (sig.ema200 != null) sup.push("200-day EMA " + fmt$(sig.ema200));
+    let refs = "";
+    if (sup.length) {
+      refs += '<p class="note"><b>Entry reference.</b> Moving-average support to buy pullbacks toward: ' + sup.join(" · ") +
+        '. In an uptrend these often act as the floor a dip holds — the 50-day EMA for shallow pullbacks, the 200-day EMA for deeper ones.</p>';
+      refs += '<p class="note"><b>Exit reference.</b> Treat a close below the 50-day EMA' +
+        (sig.ema50 != null ? " (" + fmt$(sig.ema50) + ")" : "") + ' as a momentum warning to tighten or trail, and a close below the 200-day EMA' +
+        (sig.ema200 != null ? " (" + fmt$(sig.ema200) + ")" : "") + ' as a trend-failure exit.</p>';
+    }
+
+    $("signalsBody").innerHTML =
+      '<p style="margin:0 0 8px">' + badge("Momentum read: " + verdict, vcls === "bull" ? true : vcls === "bear" ? false : null) +
+      ' <span class="hint" style="color:var(--muted);font-size:12px">' + score + "/" + tot + ' bullish signals</span></p>' +
+      '<div style="margin:4px 0 2px">' + badges.join("") + '</div>' +
+      '<div class="tech" style="margin-top:10px">' + chips.join("") + '</div>' +
+      refs +
+      '<p class="note" style="margin-top:10px;font-style:italic">These are momentum/trend signals for context — they don\'t change the entry, stop, or profit numbers above.</p>';
+    card.style.display = "block";
   }
   function chip(label, val) { return '<span class="chip">' + label + ' <b class="mono">' + val + '</b></span>'; }
 
@@ -634,7 +747,8 @@
         entryRes = { method: "fillonly", components: {} };
       }
       const entry = usingFill ? Math.round(fillPrice * 100) / 100 : suggestedEntry;
-      const cfg = { ticker, entry, suggestedEntry, usingFill, current, capital, stopPct, lockPct, tp1, tp2, useStage2 };
+      const signals = (bars && bars.length) ? computeSignals(bars) : null;
+      const cfg = { ticker, entry, suggestedEntry, usingFill, current, capital, stopPct, lockPct, tp1, tp2, useStage2, signals };
       const plan = buildPlan(cfg);
 
       render(entryRes, plan, cfg);
@@ -651,7 +765,7 @@
   $("calcBtn").addEventListener("click", run);
   document.addEventListener("keydown", (e) => { if (e.key === "Enter" && e.target.tagName === "INPUT") run(); });
   // Expose the pure engine for testing / reuse.
-  window.ActionTrade = { computeEntry, buildPlan, sma, atr, rsi, recentSupport };
+  window.ActionTrade = { computeEntry, buildPlan, sma, atr, rsi, recentSupport, ema, macd, computeSignals };
 })();
 </script>
 </body>
